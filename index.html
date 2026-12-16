@@ -1,1 +1,71 @@
-index.html
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPS Workforce</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  margin: 0;
+  color: #18334b;
+}
+header {
+  background: #102b46;
+  color: white;
+  padding: 25px;
+  text-align: center;
+}
+main { padding: 20px; }
+.card {
+  background: white;
+  padding: 22px;
+  border-radius: 15px;
+  margin-bottom: 15px;
+  box-shadow: 0 3px 12px #00000009;
+}
+button {
+  background: #102b46;
+  color: white;
+  border: 0;
+  padding: 15px;
+  width: 100%;
+  border-radius: 10px;
+  font-size: 16px;
+}
+small { color: #64748b; }
+</style>
+</head>
+<body>
+<header>
+<h1>OPS Workforce</h1>
+<p>نظام إدارة المناوبات التشغيلية</p>
+</header>
+<main>
+<div class="card">
+<h2>لوحة التحكم</h2>
+<p>مرحباً بك في نظام إدارة العمليات</p>
+<small>Version 1.0</small>
+</div>
+<div class="card">
+<h3>جدول المناوبات</h3>
+<button onclick="document.getElementById('excel').click()">
+اختيار ملف Excel
+</button>
+<input type="file" id="excel" accept=".xlsx,.xls" hidden
+onchange="document.getElementById('status').textContent=this.files.length ? 'تم اختيار: '+this.files[0].name : 'لم يتم اختيار ملف'">
+<p id="status">لم يتم اختيار ملف</p>
+</div>
+<div class="card">
+<h3>الجاهزية التشغيلية</h3>
+<p>بانتظار تفعيل تحليل البيانات</p>
+</div>
+<div class="card">
+<h3>الإجازات والاستئذانات</h3>
+<p>قيد التطوير</p>
+</div>
+</main>
+</body>
+</html>
