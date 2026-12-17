@@ -464,6 +464,596 @@ $("role").addEventListener("change",render);
 $("shiftFilter").addEventListener("change",render);
 </script>
 
+<style>
+.ops-nav {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  margin-bottom:18px;
+}
+.ops-nav button {
+  min-height:105px;
+  line-height:1.8;
+}
+.ops-nav span {
+  display:block;
+  font-size:28px;
+}
+.ops-field {
+  width:100%;
+  padding:12px;
+  border:1px solid #cbd5e1;
+  border-radius:9px;
+  margin:6px 0 15px;
+  background:white;
+  font-size:16px;
+  color:#18334b;
+  font-family:inherit;
+}
+.ops-item {
+  border:1px solid #dbe3eb;
+  border-right:4px solid #102b46;
+  border-radius:12px;
+  padding:15px;
+  margin:12px 0;
+  overflow-wrap:anywhere;
+}
+.ops-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px;
+  margin-top:12px;
+}
+.ops-actions button {
+  flex:1 1 100px;
+  width:auto;
+  padding:10px;
+  font-size:13px;
+}
+.ops-danger {
+  background:#a93232;
+}
+.ops-green {
+  background:#18794e;
+}
+.ops-alert {
+  background:#fff4df;
+  padding:12px;
+  border-radius:9px;
+  margin-bottom:12px;
+  color:#92400e;
+}
+.ops-route {
+  background:#f1f5f9;
+  padding:15px;
+  border-radius:10px;
+  text-align:center;
+  direction:ltr;
+  font-weight:bold;
+}
+.ops-check {
+  display:block;
+  padding:9px 0;
+  font-size:14px;
+}
+.ops-check input {
+  width:19px;
+  height:19px;
+  vertical-align:middle;
+}
+</style>
+
+<script>
+(function(){
+
+const main = document.querySelector("main");
+const original = Array.from(main.children);
+
+const version = document.querySelector("header small");
+if(version) version.textContent = "Version 1.2";
+
+const nav = document.createElement("div");
+nav.className = "ops-nav";
+nav.innerHTML = `
+<button data-page="roster">
+<span>👥</span>إدارة المناوبات
+</button>
+<button data-page="tasks">
+<span>📋</span>مهامي اليومية
+</button>
+<button data-page="flights">
+<span>✈️</span>الرحلات والبرقيات
+</button>
+<button data-page="alerts">
+<span>🔔</span>التذكيرات
+</button>`;
+
+main.prepend(nav);
+
+const panel = document.createElement("section");
+panel.className = "card";
+panel.hidden = true;
+main.appendChild(panel);
+
+const key = "ops_management_v12";
+let data = {tasks:[],flights:[]};
+let storageError = false;
+
+try {
+  const saved = localStorage.getItem(key);
+  if(saved) {
+    const parsed = JSON.parse(saved);
+    if(Array.isArray(parsed.tasks) &&
+       Array.isArray(parsed.flights)) {
+      data = parsed;
+    }
+  }
+} catch(e) {
+  storageError = true;
+}
+
+let page = "roster";
+let editing = null;
+
+function save(){
+  try {
+    localStorage.setItem(key,JSON.stringify(data));
+  } catch(e) {
+    alert("تعذر حفظ البيانات على الجهاز.");
+    return false;
+  }
+  return true;
+}
+
+function esc(v){
+  return String(v ?? "").replace(
+    /[&<>"']/g,
+    c=>({
+      "&":"&amp;",
+      "<":"&lt;",
+      ">":"&gt;",
+      '"':"&quot;",
+      "'":"&#39;"
+    })[c]
+  );
+}
+
+function uid(){
+  return Date.now().toString(36)+
+    Math.random().toString(36).slice(2);
+}
+
+function today(){
+  const d = new Date();
+  const pad = n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+
+    pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+
+function format(v){
+  if(!v) return "غير محدد";
+  const d = new Date(v);
+  if(isNaN(d.getTime())) return v;
+  return d.toLocaleString("ar-SA",{
+    calendar:"gregory",
+    dateStyle:"medium",
+    timeStyle:"short"
+  });
+}
+
+function field(label,name,type,value="",required=false){
+  return `<label>${label}</label>
+  <input class="ops-field"
+  name="${name}" type="${type}"
+  value="${esc(value)}"
+  ${required?"required":""}>`;
+}
+
+function select(label,name,values,current){
+  return `<label>${label}</label>
+  <select class="ops-field" name="${name}">
+  ${values.map(v=>`
+  <option ${v===current?"selected":""}>
+  ${esc(v)}</option>`).join("")}
+  </select>`;
+}
+
+function notes(value=""){
+  return `<label>الملاحظات</label>
+  <textarea class="ops-field" name="notes"
+  rows="3">${esc(value)}</textarea>`;
+}
+
+function switchPage(p){
+  if(page!==p) editing=null;
+  page=p;
+  original.forEach(el=>{
+    el.style.display=p==="roster"?"":"none";
+  });
+  panel.hidden=p==="roster";
+  if(!panel.hidden) render();
+}
+
+nav.addEventListener("click",e=>{
+  const btn=e.target.closest("[data-page]");
+  if(btn) switchPage(btn.dataset.page);
+});
+
+function action(label,type,id,cls=""){
+  return `<button type="button"
+  class="${cls}"
+  data-action="${type}"
+  data-id="${esc(id)}">${label}</button>`;
+}
+
+function sorted(items,field){
+  return [...items].sort((a,b)=>
+    (a[field]||"9999").localeCompare(
+    b[field]||"9999"));
+}
+
+function taskForm(t={}){
+  return `<h2>مهامي اليومية</h2>
+  <form id="ops-form">
+  ${field("عنوان المهمة","title","text",t.title,true)}
+  ${select("الأولوية","priority",
+  ["عادية","مهمة","عاجلة"],t.priority||"عادية")}
+  ${field("تاريخ الاستحقاق","due","date",
+  t.due||today())}
+  ${field("موعد التذكير","reminder",
+  "datetime-local",t.reminder)}
+  ${field("الجهة المسؤولة","owner","text",t.owner)}
+  ${notes(t.notes)}
+  <button type="submit">
+  ${editing?"حفظ التعديل":"إضافة المهمة"}
+  </button>
+  </form>`;
+}
+
+function renderTasks(){
+  const t=data.tasks.find(x=>x.id===editing)||{};
+  const pending=data.tasks.filter(x=>!x.done).length;
+
+  return taskForm(t)+`
+  <h3>المهام المفتوحة: ${pending}</h3>
+  ${sorted(data.tasks,"due").map(x=>`
+  <div class="ops-item">
+  <strong>${x.done?"✅ ":""}${esc(x.title)}</strong>
+  <p>الأولوية: ${esc(x.priority)}</p>
+  <p>الاستحقاق: ${esc(x.due||"غير محدد")}</p>
+  <p>التذكير: ${esc(format(x.reminder))}</p>
+  <p>المسؤول: ${esc(x.owner||"—")}</p>
+  <p>${esc(x.notes)}</p>
+  <div class="ops-actions">
+  ${action(x.done?"إعادة فتح":"إنجاز",
+  "complete",x.id,"ops-green")}
+  ${action("تعديل","edit",x.id)}
+  ${action("تذكير للتقويم","calendar",x.id)}
+  ${action("حذف","delete",x.id,"ops-danger")}
+  </div></div>`).join("")||
+  "<p>لا توجد مهام مسجلة.</p>"}`;
+}
+
+const checks=[
+  "صدور الموافقة",
+  "إبلاغ المدير المناوب",
+  "تأكيد استلام المدير المناوب",
+  "الجاهزية التشغيلية"
+];
+
+function flightForm(f={}){
+  return `<h2>الرحلات والبرقيات</h2>
+  <small>جميع المواعيد بالتوقيت المحلي</small>
+  <form id="ops-form">
+  ${field("مرجع الرحلة أو البرقية","reference",
+  "text",f.reference)}
+  ${field("تاريخ ووقت الوصول ETA","arrival",
+  "datetime-local",f.arrival,true)}
+  ${field("جهة القدوم Origin","origin",
+  "text",f.origin)}
+  ${field("نوع الطائرة Aircraft Type","aircraft",
+  "text",f.aircraft,true)}
+  ${field("تسجيل الطائرة Registration","registration",
+  "text",f.registration)}
+  ${field("تاريخ ووقت المغادرة ETD","departure",
+  "datetime-local",f.departure)}
+  ${field("الوجهة Destination","destination",
+  "text",f.destination)}
+  ${field("المدير المناوب","manager","text",f.manager)}
+  ${select("الحالة","status",
+  ["بانتظار الموافقة","مؤكدة","ملغاة","مكتملة"],
+  f.status||"بانتظار الموافقة")}
+  ${select("التذكير قبل الوصول","offset",
+  ["48 ساعة","24 ساعة","ساعتان","مخصص","بدون"],
+  f.offset||"24 ساعة")}
+  ${field("التذكير المخصص","customReminder",
+  "datetime-local",f.customReminder)}
+  ${notes(f.notes)}
+  <button type="submit">
+  ${editing?"حفظ التعديل":"إضافة الرحلة"}
+  </button></form>`;
+}
+
+function renderFlights(){
+  const f=data.flights.find(x=>x.id===editing)||{};
+
+  return flightForm(f)+`
+  <h3>سجل الرحلات (${data.flights.length})</h3>
+  ${sorted(data.flights,"arrival").map(x=>`
+  <div class="ops-item">
+  <strong>${esc(x.aircraft)} |
+  ${esc(x.registration||"—")}</strong>
+  <p>الحالة: ${esc(x.status)}</p>
+  <div class="ops-route">
+  ${esc(x.origin||"—")} → JED →
+  ${esc(x.destination||"—")}
+  </div>
+  <p>الوصول: ${esc(format(x.arrival))}</p>
+  <p>المغادرة: ${esc(format(x.departure))}</p>
+  <p>المرجع: ${esc(x.reference||"—")}</p>
+  <p>المدير المناوب: ${esc(x.manager||"—")}</p>
+  <p>التذكير: ${esc(format(x.reminder))}</p>
+  <p>${esc(x.notes)}</p>
+  <strong>المتابعة التشغيلية</strong>
+  ${checks.map((c,i)=>`
+  <label class="ops-check">
+  <input type="checkbox"
+  data-flight="${esc(x.id)}"
+  data-check="${i}"
+  ${(x.checks||[])[i]?"checked":""}>
+  ${c}</label>`).join("")}
+  <div class="ops-actions">
+  ${action("تعديل","edit",x.id)}
+  ${action("تذكير للتقويم","calendar",x.id)}
+  ${action("حذف","delete",x.id,"ops-danger")}
+  </div></div>`).join("")||
+  "<p>لا توجد رحلات مسجلة.</p>"}`;
+}
+
+function reminders(){
+  return [
+    ...data.tasks.filter(t=>!t.done).map(t=>({
+      title:"مهمة: "+t.title,
+      reminder:t.reminder
+    })),
+    ...data.flights.filter(f=>
+      !["مكتملة","ملغاة"].includes(f.status)
+    ).map(f=>({
+      title:"متابعة رحلة: "+f.aircraft,
+      reminder:f.reminder
+    }))
+  ].filter(x=>x.reminder)
+   .sort((a,b)=>new Date(a.reminder)-
+                new Date(b.reminder));
+}
+
+function renderAlerts(){
+  return `<h2>🔔 التذكيرات</h2>
+  ${reminders().map(x=>`
+  <div class="ops-item">
+  <strong>${esc(x.title)}</strong>
+  <p>${esc(format(x.reminder))}</p>
+  <p>${new Date(x.reminder)<=new Date()?
+  "⚠️ حان موعد المتابعة":"تذكير قادم"}</p>
+  </div>`).join("")||
+  "<p>لا توجد تذكيرات.</p>"}`;
+}
+
+function render(){
+  const count=reminders().filter(x=>
+    new Date(x.reminder)<=new Date()
+  ).length;
+
+  panel.innerHTML=
+  (storageError?
+  `<div class="ops-alert">
+  تعذر قراءة التخزين المحلي.
+  </div>`:"")+
+  (count?`<div class="ops-alert">
+  🔔 لديك ${count} تذكيرات مستحقة
+  </div>`:"")+
+  (page==="tasks"?renderTasks():
+  page==="flights"?renderFlights():renderAlerts());
+
+  if(editing){
+    panel.insertAdjacentHTML("beforeend",
+    action("إلغاء التعديل","cancel",""));
+  }
+}
+
+panel.addEventListener("submit",e=>{
+  if(e.target.id!=="ops-form")return;
+  e.preventDefault();
+
+  const values=Object.fromEntries(
+    new FormData(e.target).entries());
+
+  const list=data[page];
+  const old=list.find(x=>x.id===editing);
+  const item={...old,...values,id:editing||uid()};
+
+  if(page==="tasks"){
+    item.title=item.title.trim();
+    if(!item.title)return;
+    item.done=old?.done||false;
+  }
+
+  if(page==="flights"){
+    if(item.departure &&
+    new Date(item.departure)<new Date(item.arrival)){
+      alert("المغادرة لا يمكن أن تسبق الوصول.");
+      return;
+    }
+
+    item.checks=old?.checks||[false,false,false,false];
+
+    if(item.offset==="مخصص"){
+      if(!item.customReminder){
+        alert("حدد وقت التذكير المخصص.");
+        return;
+      }
+      item.reminder=item.customReminder;
+    }else if(item.offset==="بدون"){
+      item.reminder="";
+    }else{
+      const hours={
+        "48 ساعة":48,
+        "24 ساعة":24,
+        "ساعتان":2
+      }[item.offset];
+
+      item.reminder=new Date(
+        new Date(item.arrival).getTime()-
+        hours*3600000
+      ).toISOString();
+    }
+  }
+
+  const previous=[...list];
+
+  if(editing){
+    data[page]=list.map(x=>x.id===editing?item:x);
+  }else{
+    list.push(item);
+  }
+
+  if(!save()){
+    data[page]=previous;
+    return;
+  }
+
+  editing=null;
+  render();
+  updateBadge();
+});
+
+function calendar(item){
+  if(!item.reminder){
+    alert("حدد موعد التذكير أولاً.");
+    return;
+  }
+
+  const stamp=d=>new Date(d).toISOString()
+    .replace(/[-:]/g,"").replace(/\.\d{3}/,"");
+
+  const start=new Date(item.reminder);
+  const end=new Date(start.getTime()+900000);
+
+  const content=[
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//OPS Workforce//AR",
+    "BEGIN:VEVENT",
+    "UID:"+uid()+"@ops-workforce.local",
+    "DTSTAMP:"+stamp(new Date()),
+    "DTSTART:"+stamp(start),
+    "DTEND:"+stamp(end),
+    "SUMMARY:OPS Follow-up Reminder",
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:OPS Reminder",
+    "TRIGGER:-PT5M",
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ].join("\r\n")+"\r\n";
+
+  const url=URL.createObjectURL(new Blob(
+    [content],{type:"text/calendar"}
+  ));
+
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="OPS-Reminder.ics";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
+panel.addEventListener("click",e=>{
+  const btn=e.target.closest("[data-action]");
+  if(!btn)return;
+
+  const type=btn.dataset.action;
+  const id=btn.dataset.id;
+
+  if(type==="cancel"){
+    editing=null;
+    render();
+    return;
+  }
+
+  const list=data[page];
+  if(!list)return;
+
+  const item=list.find(x=>x.id===id);
+  if(!item)return;
+
+  if(type==="calendar"){
+    calendar(item);
+    return;
+  }
+
+  if(type==="edit"){
+    editing=id;
+    render();
+    panel.scrollIntoView({behavior:"smooth"});
+    return;
+  }
+
+  const previous=JSON.stringify(data);
+
+  if(type==="delete"){
+    if(!confirm("هل تريد حذف هذا السجل؟"))return;
+    data[page]=list.filter(x=>x.id!==id);
+    if(editing===id)editing=null;
+  }
+
+  if(type==="complete"){
+    item.done=!item.done;
+  }
+
+  if(!save())data=JSON.parse(previous);
+
+  render();
+  updateBadge();
+});
+
+panel.addEventListener("change",e=>{
+  if(!e.target.dataset.flight)return;
+
+  const item=data.flights.find(x=>
+    x.id===e.target.dataset.flight);
+
+  if(!item)return;
+
+  const i=Number(e.target.dataset.check);
+  const old=item.checks[i];
+
+  item.checks[i]=e.target.checked;
+
+  if(!save()){
+    item.checks[i]=old;
+    e.target.checked=old;
+  }
+});
+
+function updateBadge(){
+  const due=reminders().filter(x=>
+    new Date(x.reminder)<=new Date()
+  ).length;
+
+  nav.querySelector('[data-page="alerts"]')
+    .textContent="🔔 التذكيرات"+(due?" ("+due+")":"");
+}
+
+updateBadge();
+setInterval(updateBadge,30000);
+
+})();
+</script>
 </body>
 </html>
 =
