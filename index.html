@@ -5,7 +5,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OPS Workforce</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
+* { box-sizing: border-box; }
 body {
   font-family: Arial, sans-serif;
   background: #f1f5f9;
@@ -18,10 +20,15 @@ header {
   padding: 25px;
   text-align: center;
 }
-main { padding: 20px; }
+header h1 { margin: 5px; }
+main {
+  padding: 16px;
+  max-width: 900px;
+  margin: auto;
+}
 .card {
   background: white;
-  padding: 22px;
+  padding: 20px;
   border-radius: 15px;
   margin-bottom: 15px;
   box-shadow: 0 3px 12px #00000009;
@@ -34,38 +41,429 @@ button {
   width: 100%;
   border-radius: 10px;
   font-size: 16px;
+  cursor: pointer;
+}
+select {
+  width: 100%;
+  padding: 12px;
+  margin: 7px 0 15px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: white;
+  font-size: 16px;
+  color: #18334b;
 }
 small { color: #64748b; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.stat {
+  background: #f1f5f9;
+  padding: 15px;
+  text-align: center;
+  border-radius: 10px;
+}
+.stat strong {
+  display: block;
+  font-size: 26px;
+  margin-bottom: 6px;
+}
+.table-wrap { overflow-x: auto; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+th {
+  background: #102b46;
+  color: white;
+  padding: 12px 8px;
+}
+td {
+  padding: 12px 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.shift {
+  display: inline-block;
+  background: #e2e8f0;
+  color: #102b46;
+  border-radius: 7px;
+  padding: 6px 10px;
+  direction: ltr;
+}
+.error { color: #b91c1c; }
+.success { color: #15803d; }
 </style>
 </head>
 <body>
+
 <header>
 <h1>OPS Workforce</h1>
 <p>نظام إدارة المناوبات التشغيلية</p>
+<small style="color:#cbd5e1">Version 1.1</small>
 </header>
+
 <main>
+
 <div class="card">
 <h2>لوحة التحكم</h2>
 <p>مرحباً بك في نظام إدارة العمليات</p>
-<small>Version 1.0</small>
+<small>Workforce & Operational Readiness</small>
 </div>
+
 <div class="card">
-<h3>جدول المناوبات</h3>
+<h3>استيراد جدول المناوبات</h3>
 <button onclick="document.getElementById('excel').click()">
 اختيار ملف Excel
 </button>
-<input type="file" id="excel" accept=".xlsx,.xls" hidden
-onchange="document.getElementById('status').textContent=this.files.length ? 'تم اختيار: '+this.files[0].name : 'لم يتم اختيار ملف'">
+<input type="file" id="excel"
+accept=".xlsx,.xls" hidden>
 <p id="status">لم يتم اختيار ملف</p>
+<small>تتم قراءة بيانات الملف داخل جهازك.</small>
 </div>
+
+<div id="controls" hidden>
+
+<div class="card">
+<h3>استعراض المناوبات</h3>
+
+<label for="month">الشهر</label>
+<select id="month"></select>
+
+<label for="day">اليوم</label>
+<select id="day"></select>
+
+<label for="role">التصنيف الوظيفي</label>
+<select id="role"></select>
+
+<label for="shiftFilter">رمز المناوبة</label>
+<select id="shiftFilter"></select>
+</div>
+
+<div class="card">
+<h3>ملخص الجدول اليومي</h3>
+<div class="stats">
+<div class="stat">
+<strong id="total">0</strong>
+إجمالي الموظفين
+</div>
+<div class="stat">
+<strong id="shown">0</strong>
+نتائج التصفية
+</div>
+</div>
+<h4>التوزيع حسب رمز المناوبة</h4>
+<div class="stats" id="summary"></div>
+</div>
+
+<div class="card">
+<h3>كشف المناوبات اليومي</h3>
+<p id="selectedDate"></p>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>الموظف</th>
+<th>التصنيف</th>
+<th>المناوبة</th>
+</tr>
+</thead>
+<tbody id="employees"></tbody>
+</table>
+</div>
+</div>
+
+</div>
+
 <div class="card">
 <h3>الجاهزية التشغيلية</h3>
-<p>بانتظار تفعيل تحليل البيانات</p>
+<p>احتساب العجز التشغيلي قيد التطوير.</p>
 </div>
+
 <div class="card">
 <h3>الإجازات والاستئذانات</h3>
-<p>قيد التطوير</p>
+<p>قيد التطوير — Version 1.3</p>
 </div>
+
 </main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const months = [
+  "January","February","March","April",
+  "May","June","July","August",
+  "September","October","November","December"
+];
+
+const arabicMonths = [
+  "يناير","فبراير","مارس","أبريل",
+  "مايو","يونيو","يوليو","أغسطس",
+  "سبتمبر","أكتوبر","نوفمبر","ديسمبر"
+];
+
+const validRoles = ["DM","DS","OC","AF","AL"];
+
+let workbook = null;
+let staff = [];
+let dates = [];
+
+function clean(value) {
+  return String(value ?? "").trim();
+}
+
+function option(select,value,label) {
+  const item = document.createElement("option");
+  item.value = value;
+  item.textContent = label;
+  select.appendChild(item);
+}
+
+function message(text,error=false) {
+  $("status").textContent = text;
+  $("status").className = error ? "error" : "success";
+}
+
+function readDate(value) {
+  if (typeof value === "number") {
+    const d = XLSX.SSF.parse_date_code(value);
+    if (d && d.y >= 2000 && d.y <= 2100) {
+      return {year:d.y,month:d.m,day:d.d};
+    }
+  }
+  return null;
+}
+
+$("excel").addEventListener("change",async function() {
+  const file = this.files[0];
+  if (!file) return;
+
+  $("controls").hidden = true;
+  message("جاري قراءة الملف...");
+
+  try {
+    if (typeof XLSX === "undefined") {
+      throw new Error("تعذر تحميل محرك Excel. تحقق من الإنترنت.");
+    }
+
+    const data = await file.arrayBuffer();
+
+    workbook = XLSX.read(data,{
+      type:"array",
+      cellDates:false
+    });
+
+    const available = workbook.SheetNames.filter(
+      name => months.includes(name.trim())
+    );
+
+    if (!available.length) {
+      throw new Error("لم يتم العثور على صفحات الأشهر.");
+    }
+
+    $("month").replaceChildren();
+
+    available.forEach(name => {
+      option(
+        $("month"),
+        name,
+        arabicMonths[months.indexOf(name.trim())]
+      );
+    });
+
+    const now = new Date();
+    const current = available.find(
+      name => name.trim() === months[now.getMonth()]
+    );
+
+    $("month").value = current || available[0];
+
+    loadMonth();
+
+    $("controls").hidden = false;
+    message("تم استيراد الملف بنجاح: " + file.name);
+
+  } catch(error) {
+    message("خطأ: " + error.message,true);
+    $("controls").hidden = true;
+  }
+});
+
+function loadMonth() {
+  const sheetName = $("month").value;
+  const sheet = workbook.Sheets[sheetName];
+
+  const rows = XLSX.utils.sheet_to_json(sheet,{
+    header:1,
+    defval:"",
+    raw:true,
+    range:0,
+    blankrows:true
+  });
+
+  const monthIndex = months.indexOf(sheetName.trim());
+
+  dates = [];
+
+  for (let col=2; col<33; col++) {
+    const d = readDate(rows[1]?.[col]);
+
+    if (d && d.month === monthIndex+1) {
+      dates.push({...d,col});
+    }
+  }
+
+  if (!dates.length) {
+    throw new Error("لم يتم التعرف على تواريخ الشهر.");
+  }
+
+  staff = rows.slice(4).map(row => ({
+    role:clean(row[0]).toUpperCase(),
+    name:clean(row[1]),
+    row:row
+  })).filter(person =>
+    validRoles.includes(person.role) &&
+    person.name &&
+    !person.name.includes("شاغر") &&
+    person.name !== "0"
+  );
+
+  $("day").replaceChildren();
+
+  dates.forEach(d => {
+    option($("day"),d.col,
+      d.day+" / "+d.month+" / "+d.year);
+  });
+
+  const now = new Date();
+
+  const today = dates.find(d =>
+    d.day === now.getDate() &&
+    d.month === now.getMonth()+1 &&
+    d.year === now.getFullYear()
+  );
+
+  $("day").value = today ? today.col : dates[0].col;
+
+  $("role").replaceChildren();
+  option($("role"),"all","جميع التصنيفات");
+
+  [...new Set(staff.map(p=>p.role))].forEach(role=>{
+    option($("role"),role,role);
+  });
+
+  updateShifts();
+}
+
+function shiftOf(person) {
+  return clean(person.row[Number($("day").value)])
+    .toUpperCase() || "غير مسجل";
+}
+
+function updateShifts() {
+  const previous = $("shiftFilter").value;
+  $("shiftFilter").replaceChildren();
+
+  option($("shiftFilter"),"all","جميع المناوبات");
+
+  const codes = [...new Set(staff.map(shiftOf))].sort();
+
+  codes.forEach(code=>{
+    option($("shiftFilter"),code,code);
+  });
+
+  if (codes.includes(previous)) {
+    $("shiftFilter").value = previous;
+  }
+
+  render();
+}
+
+function render() {
+  const selectedRole = $("role").value;
+  const selectedShift = $("shiftFilter").value;
+
+  const byRole = staff.filter(p =>
+    selectedRole === "all" || p.role === selectedRole
+  );
+
+  const filtered = byRole.filter(p =>
+    selectedShift === "all" || shiftOf(p) === selectedShift
+  );
+
+  $("total").textContent = staff.length;
+  $("shown").textContent = filtered.length;
+
+  const date = dates.find(d=>d.col===Number($("day").value));
+
+  $("selectedDate").textContent = date ?
+    date.day+"/"+date.month+"/"+date.year : "";
+
+  const counts = new Map();
+
+  byRole.forEach(person=>{
+    const code = shiftOf(person);
+    counts.set(code,(counts.get(code)||0)+1);
+  });
+
+  $("summary").replaceChildren();
+
+  [...counts.entries()].sort().forEach(([code,count])=>{
+    const box = document.createElement("div");
+    box.className = "stat";
+
+    const number = document.createElement("strong");
+    number.textContent = count;
+
+    const label = document.createElement("span");
+    label.textContent = code;
+
+    box.append(number,label);
+    $("summary").appendChild(box);
+  });
+
+  $("employees").replaceChildren();
+
+  filtered.forEach(person=>{
+    const tr = document.createElement("tr");
+
+    [person.name,person.role,shiftOf(person)].forEach(
+      (value,index)=>{
+        const td = document.createElement("td");
+
+        if (index===2) {
+          const span = document.createElement("span");
+          span.className = "shift";
+          span.textContent = value;
+          td.appendChild(span);
+        } else {
+          td.textContent = value;
+        }
+
+        tr.appendChild(td);
+      }
+    );
+
+    $("employees").appendChild(tr);
+  });
+}
+
+$("month").addEventListener("change",()=>{
+  try {
+    loadMonth();
+  } catch(error) {
+    message(error.message,true);
+    $("controls").hidden = true;
+  }
+});
+
+$("day").addEventListener("change",updateShifts);
+$("role").addEventListener("change",render);
+$("shiftFilter").addEventListener("change",render);
+</script>
+
 </body>
 </html>
+=
