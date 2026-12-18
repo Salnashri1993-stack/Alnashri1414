@@ -1053,6 +1053,231 @@ updateBadge();
 setInterval(updateBadge,30000);
 
 })();
+</script><!-- OPS Workforce V1.3 — insert before the final closing body tag -->
+<style>
+.ops-period-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ops-days-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}
+.ops-days-grid button{min-width:0;padding:11px 0;font-size:14px;background:#f1f5f9;color:#18334b;border:1px solid #cbd5e1}
+.ops-days-grid button[aria-pressed="true"]{background:#102b46;color:white;border-color:#102b46}
+.ops-period-tools{display:flex;gap:8px;margin-bottom:12px}
+.ops-period-tools button{width:auto;flex:1;font-size:14px;padding:10px}
+.ops-period-tools button:last-child{background:#e2e8f0;color:#102b46}
+.ops-matrix th,.ops-matrix td{text-align:center;white-space:nowrap}
+.ops-matrix th:first-child,.ops-matrix td:first-child{position:sticky;right:0;z-index:1;text-align:right;min-width:145px}
+.ops-matrix td:first-child{background:white;box-shadow:-3px 0 5px #0000000b}
+.ops-matrix th:first-child{background:#102b46;z-index:2}
+.ops-matrix .ops-match{background:#dcfce7;color:#166534;font-weight:bold}
+.ops-matrix .ops-no-match{opacity:.55}
+#opsPeriod [hidden],#opsPeriodHint[hidden]{display:none!important}
+#opsPeriodHint{margin-top:8px}
+</style>
+<script>
+(function(){
+  const month = document.getElementById("month");
+  const day = document.getElementById("day");
+  const role = document.getElementById("role");
+  const shiftFilter = document.getElementById("shiftFilter");
+  const body = document.getElementById("employees");
+  const table = body.closest("table");
+  const header = table.querySelector("thead tr");
+  const summary = document.getElementById("summary");
+  const summaryCard = summary.closest(".card");
+  const rosterCard = table.closest(".card");
+  const originalHeader = header.innerHTML;
+  const originalRender = render;
+  const originalLoadMonth = loadMonth;
+  const originalShownLabel = document.getElementById("shown").nextSibling;
+  const originalTotalLabel = document.getElementById("total").nextSibling;
+  const singleLabel = document.querySelector('label[for="day"]');
+  const version = document.querySelector("header small");
+  if(version) version.textContent="Version 1.3";
+  const container = document.createElement("div");
+  container.id="opsPeriod";
+  container.innerHTML=`
+  <label for="opsMode">طريقة استعراض المناوبات</label>
+  <select id="opsMode">
+    <option value="single">يوم واحد</option>
+    <option value="range">من تاريخ إلى تاريخ</option>
+    <option value="multi">اختيار أيام متفرقة</option>
+  </select>
+  <div id="opsRange" hidden>
+    <div class="ops-period-grid">
+      <div><label for="opsStart">من تاريخ</label><select id="opsStart"></select></div>
+      <div><label for="opsEnd">إلى تاريخ</label><select id="opsEnd"></select></div>
+    </div>
+  </div>
+  <div id="opsMulti" hidden>
+    <label>حدد الأيام المطلوبة من الشهر</label>
+    <div class="ops-days-grid" id="opsDays"></div>
+    <div class="ops-period-tools">
+      <button type="button" id="opsAll">اختيار الكل</button>
+      <button type="button" id="opsClear">مسح التحديد</button>
+    </div>
+  </div>
+  <p id="opsPeriodHint" hidden aria-live="polite"></p>`;
+  singleLabel.before(container);
+  const get = id => document.getElementById(id);
+  const mode = get("opsMode");
+  const start = get("opsStart"), end = get("opsEnd");
+  const dayGrid = get("opsDays");
+  let picked = new Set();
+  function sortedDates(){return [...dates].sort((a,b)=>a.year-b.year||a.month-b.month||a.day-b.day);}
+  function dateLabel(d){return d.day+"/"+d.month+"/"+d.year;}
+  function shiftAt(person,d){return clean(person.row[d.col]).toUpperCase()||"غير مسجل";}
+  function selectedDates(){
+    const list=sortedDates();
+    if(mode.value==="single") return list.filter(d=>d.col===Number(day.value));
+    if(mode.value==="multi") return list.filter(d=>picked.has(d.col));
+    const a=list.findIndex(d=>d.col===Number(start.value));
+    const b=list.findIndex(d=>d.col===Number(end.value));
+    return a>=0&&b>=a?list.slice(a,b+1):[];
+  }
+  function rebuild(){
+    const list=sortedDates();
+    start.replaceChildren();end.replaceChildren();dayGrid.replaceChildren();
+    picked=new Set();
+    for(const d of list){
+      option(start,d.col,dateLabel(d));option(end,d.col,dateLabel(d));
+      const button=document.createElement("button");
+      button.type="button";button.textContent=String(d.day);
+      button.dataset.col=String(d.col);button.setAttribute("aria-label",dateLabel(d));
+      button.setAttribute("aria-pressed","false");
+      dayGrid.append(button);
+    }
+    start.value=day.value;
+    end.value=day.value;
+    picked.add(Number(day.value));
+  }
+  function syncControls(){
+    const single=mode.value==="single";
+    singleLabel.hidden=single?false:true;day.hidden=!single;
+    singleLabel.style.display=single?"":"none";day.style.display=single?"":"none";
+    get("opsRange").hidden=mode.value!=="range";
+    get("opsMulti").hidden=mode.value!=="multi";
+    get("opsPeriodHint").hidden=single;
+    dayGrid.querySelectorAll("button[data-col]").forEach(b=>b.setAttribute("aria-pressed",String(picked.has(Number(b.dataset.col)))));
+    const chosen=selectedDates();
+    get("opsPeriodHint").textContent=chosen.length?
+      "عدد الأيام المحددة: "+chosen.length:"اختر يومًا واحدًا على الأقل.";
+  }
+  function refresh(){
+    const previous=shiftFilter.value;
+    shiftFilter.replaceChildren();
+    option(shiftFilter,"all","جميع المناوبات");
+    const chosen=selectedDates();
+    const codes=[...new Set(staff.flatMap(p=>chosen.map(d=>shiftAt(p,d))))].sort();
+    codes.forEach(c=>option(shiftFilter,c,c));
+    if(codes.includes(previous)) shiftFilter.value=previous;
+    syncControls();
+    renderPeriod();
+  }
+  function cell(parent,tag,value){
+    const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
+  }
+  function summaryBox(date,people,chosenShift){
+    const box=document.createElement("div");box.className="stat";
+    const counts=new Map();
+    people.forEach(p=>{const code=shiftAt(p,date);counts.set(code,(counts.get(code)||0)+1);});
+    const number=document.createElement("strong");
+    number.textContent=chosenShift==="all"?people.length:(counts.get(chosenShift)||0);
+    const dateText=document.createElement("div");dateText.textContent=dateLabel(date);
+    box.append(number,dateText);
+    if(chosenShift==="all"){
+      const detail=document.createElement("small");
+      detail.textContent=[...counts.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([code,count])=>code+": "+count).join(" | ");
+      box.append(detail);
+    }else{
+      const detail=document.createElement("small");detail.textContent="رمز "+chosenShift;box.append(detail);
+    }
+    return box;
+  }
+  function renderPeriod(){
+    if(mode.value==="single"){
+      table.classList.remove("ops-matrix");
+      header.innerHTML=originalHeader;
+      summaryCard.querySelector("h3").textContent="ملخص الجدول اليومي";
+      summaryCard.querySelector("h4").textContent="التوزيع حسب رمز المناوبة";
+      rosterCard.querySelector("h3").textContent="كشف المناوبات اليومي";
+      if(originalShownLabel)originalShownLabel.textContent="نتائج التصفية";
+      if(originalTotalLabel)originalTotalLabel.textContent="إجمالي الموظفين";
+      originalRender();
+      return;
+    }
+    const chosen=selectedDates();
+    const code=shiftFilter.value;
+    const people=staff.filter(p=>role.value==="all"||p.role===role.value);
+    const matching=chosen.length?people.filter(p=>code==="all"||chosen.some(d=>shiftAt(p,d)===code)):[];
+    summaryCard.querySelector("h3").textContent="ملخص المناوبات للأيام المحددة";
+    summaryCard.querySelector("h4").textContent="التوزيع اليومي حسب المناوبة";
+    rosterCard.querySelector("h3").textContent="كشف المناوبات حسب التواريخ";
+    document.getElementById("total").textContent=staff.length;
+    document.getElementById("shown").textContent=matching.length;
+    if(originalShownLabel) originalShownLabel.textContent="موظفون مطابقون";
+    if(originalTotalLabel) originalTotalLabel.textContent="إجمالي الموظفين";
+    document.getElementById("selectedDate").textContent=chosen.length?
+      chosen.map(dateLabel).join("، ")+(code==="all"?"":" — تظهر أسماء من يطابق الرمز في يوم واحد على الأقل."):"لم يتم تحديد أيام.";
+    summary.replaceChildren(...chosen.map(d=>summaryBox(d,people,code)));
+    table.classList.add("ops-matrix");
+    header.replaceChildren();
+    cell(header,"th","الموظف");cell(header,"th","التصنيف");
+    chosen.forEach(d=>cell(header,"th",d.day+"/"+d.month));
+    body.replaceChildren();
+    matching.forEach(p=>{
+      const tr=document.createElement("tr");
+      cell(tr,"td",p.name);cell(tr,"td",p.role);
+      chosen.forEach(d=>{
+        const td=document.createElement("td");
+        const span=document.createElement("span");span.className="shift";
+        const value=shiftAt(p,d);span.textContent=value;
+        if(code!=="all")span.classList.add(value===code?"ops-match":"ops-no-match");
+        td.append(span);tr.append(td);
+      });
+      body.append(tr);
+    });
+    if(!matching.length){
+      const tr=document.createElement("tr");
+      const td=cell(tr,"td",chosen.length?"لا توجد نتائج مطابقة.":"حدد الأيام لعرض المناوبات.");
+      td.colSpan=2+chosen.length;body.append(tr);
+    }
+  }
+  // Keep the existing Excel importer and its data model intact.
+  // Its original loadMonth invokes updateShifts; rebuild the selections after that.
+  updateShifts=refresh;
+  render=renderPeriod;
+  loadMonth=function(){
+    originalLoadMonth();
+    rebuild();
+    refresh();
+  };
+  mode.addEventListener("change",()=>{
+    if(mode.value==="range"){start.value=day.value;end.value=day.value;}
+    if(mode.value==="multi"&&!picked.size)picked.add(Number(day.value));
+    refresh();
+  });
+  start.addEventListener("change",()=>{
+    const list=sortedDates();
+    if(list.findIndex(d=>d.col===Number(end.value))<list.findIndex(d=>d.col===Number(start.value)))end.value=start.value;
+    refresh();
+  });
+  end.addEventListener("change",()=>{
+    const list=sortedDates();
+    if(list.findIndex(d=>d.col===Number(end.value))<list.findIndex(d=>d.col===Number(start.value)))start.value=end.value;
+    refresh();
+  });
+  dayGrid.addEventListener("click",e=>{
+    const b=e.target.closest("button[data-col]");if(!b)return;
+    const col=Number(b.dataset.col);
+    if(picked.has(col))picked.delete(col);else picked.add(col);
+    refresh();
+  });
+  get("opsAll").addEventListener("click",()=>{picked=new Set(dates.map(d=>d.col));refresh();});
+  get("opsClear").addEventListener("click",()=>{picked.clear();refresh();});
+  // Capture events to avoid calling the old single-day listeners in multi-day mode.
+  day.addEventListener("change",e=>{e.stopImmediatePropagation();refresh();},true);
+  role.addEventListener("change",e=>{e.stopImmediatePropagation();renderPeriod();},true);
+  shiftFilter.addEventListener("change",e=>{e.stopImmediatePropagation();renderPeriod();},true);
+  if(dates.length){rebuild();refresh();}
+})();
 </script>
 </body>
 </html>
